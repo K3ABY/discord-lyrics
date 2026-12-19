@@ -18,7 +18,7 @@ const config = {
   fallbackToTrackInfo: (process.env.FALLBACK_TO_TRACK_INFO || 'true').toLowerCase() === 'true',
   youtubeEnabled: (process.env.YOUTUBE_ENABLED || 'true').toLowerCase() === 'true',
   youtubePort: Number(process.env.YOUTUBE_BRIDGE_PORT || 8899),
-  youtubeMaxDurationSec: Number(process.env.YOUTUBE_MAX_DURATION_SEC || 600),
+  youtubeMaxDurationSec: Number(process.env.YOUTUBE_MAX_DURATION_SEC || 900),
 };
 
 const hasSpotifyConfig = Boolean(

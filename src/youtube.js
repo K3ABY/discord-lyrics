@@ -59,7 +59,7 @@ export function parseYouTubeTrack(rawTitle = '', rawChannel = '', isYouTubeMusic
 }
 
 export class YouTubeBridge {
-  constructor({ port = 8899, maxDurationSec = 600 } = {}) {
+  constructor({ port = 8899, maxDurationSec = 900 } = {}) {
     this.port = port;
     this.maxDurationMs = maxDurationSec * 1000;
     this.server = null;
