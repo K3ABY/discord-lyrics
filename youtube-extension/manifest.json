@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Discord YouTube Lyrics Bridge",
+  "version": "1.0.0",
+  "description": "ส่งข้อมูลเฉพาะเพลงจาก YouTube / YouTube Music ไปยัง Discord Lyrics Status ในเครื่อง (กรองโฆษณาและคลิปที่ไม่ใช่เพลงออก)",
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

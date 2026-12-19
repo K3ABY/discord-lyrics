@@ -1,15 +1,11 @@
 import { loadEnv, requireEnv } from './env.js';
 import { SpotifyClient } from './spotify.js';
+import { YouTubeBridge } from './youtube.js';
 import { fetchSyncedLyrics, getActiveLyricLine } from './lyrics.js';
 import { DiscordStatusClient } from './discord.js';
 
 loadEnv();
-requireEnv([
-  'DISCORD_TOKEN',
-  'SPOTIFY_CLIENT_ID',
-  'SPOTIFY_CLIENT_SECRET',
-  'SPOTIFY_REFRESH_TOKEN',
-]);
+requireEnv(['DISCORD_TOKEN']);
 
 const SPOTIFY_POLL_MS = 3000;
 const TICK_MS = 150;
@@ -20,13 +16,35 @@ const config = {
   lyricOffsetMs: Number(process.env.LYRIC_OFFSET_MS || 1200),
   clearOnPause: (process.env.CLEAR_ON_PAUSE || 'true').toLowerCase() === 'true',
   fallbackToTrackInfo: (process.env.FALLBACK_TO_TRACK_INFO || 'true').toLowerCase() === 'true',
+  youtubeEnabled: (process.env.YOUTUBE_ENABLED || 'true').toLowerCase() === 'true',
+  youtubePort: Number(process.env.YOUTUBE_BRIDGE_PORT || 8899),
+  youtubeMaxDurationSec: Number(process.env.YOUTUBE_MAX_DURATION_SEC || 600),
 };
 
-const spotify = new SpotifyClient({
-  clientId: process.env.SPOTIFY_CLIENT_ID.trim(),
-  clientSecret: process.env.SPOTIFY_CLIENT_SECRET.trim(),
-  refreshToken: process.env.SPOTIFY_REFRESH_TOKEN.trim(),
-});
+const hasSpotifyConfig = Boolean(
+  process.env.SPOTIFY_CLIENT_ID?.trim() &&
+  process.env.SPOTIFY_CLIENT_SECRET?.trim() &&
+  process.env.SPOTIFY_REFRESH_TOKEN?.trim()
+);
+
+if (!hasSpotifyConfig && !config.youtubeEnabled) {
+  throw new Error('ต้องเปิดใช้งานอย่างน้อย 1 แหล่งเพลง (Spotify หรือ YouTube) ในไฟล์ .env');
+}
+
+const spotify = hasSpotifyConfig
+  ? new SpotifyClient({
+      clientId: process.env.SPOTIFY_CLIENT_ID.trim(),
+      clientSecret: process.env.SPOTIFY_CLIENT_SECRET.trim(),
+      refreshToken: process.env.SPOTIFY_REFRESH_TOKEN.trim(),
+    })
+  : null;
+
+const youtube = config.youtubeEnabled
+  ? new YouTubeBridge({
+      port: config.youtubePort,
+      maxDurationSec: config.youtubeMaxDurationSec,
+    })
+  : null;
 
 const discord = new DiscordStatusClient({
   token: process.env.DISCORD_TOKEN.trim(),
@@ -34,53 +52,76 @@ const discord = new DiscordStatusClient({
   minUpdateIntervalMs: config.minUpdateIntervalMs,
 });
 
-let currentTrack = null;
-let currentTrackId = null;
-let currentLyrics = null;
-let isPolling = false;
+let spotifyTrack = null;
+let activeTrackId = null;
+let activeLyrics = null;
+let loadingTrackId = null;
+let isPollingSpotify = false;
 let isTicking = false;
 let isShuttingDown = false;
 
+async function ensureLyricsLoaded(track) {
+  if (!track || track.trackId === activeTrackId || track.trackId === loadingTrackId) {
+    return;
+  }
+
+  activeTrackId = track.trackId;
+  activeLyrics = null;
+  loadingTrackId = track.trackId;
+
+  const sourceLabel = track.source === 'youtube' ? 'YouTube' : 'Spotify';
+  console.log(`\n[${sourceLabel}] กำลังเล่น: ${track.title}${track.artist ? ` - ${track.artist}` : ''}`);
+
+  try {
+    const lyrics = await fetchSyncedLyrics(track);
+    if (activeTrackId === track.trackId) {
+      activeLyrics = lyrics;
+      if (lyrics && lyrics.length > 0) {
+        console.log(`[LRCLIB] พบเนื้อเพลงแบบมีเวลา (${lyrics.length} บรรทัด)`);
+      } else {
+        console.log(
+          track.source === 'youtube'
+            ? '[LRCLIB] ไม่พบเนื้อเพลงแบบมีเวลา (ข้ามคลิปนี้ ไม่แสดงบน Status)'
+            : '[LRCLIB] ไม่พบเนื้อเพลงแบบมีเวลาสำหรับเพลงนี้'
+        );
+      }
+    }
+  } finally {
+    if (loadingTrackId === track.trackId) {
+      loadingTrackId = null;
+    }
+  }
+}
+
 async function pollSpotify() {
-  if (isPolling || isShuttingDown) return;
-  isPolling = true;
+  if (!spotify || isPollingSpotify || isShuttingDown) return;
+  isPollingSpotify = true;
 
   try {
     const state = await spotify.getCurrentlyPlaying();
     if (state?.rateLimited) return;
 
-    currentTrack = state;
-
-    if (!state) {
-      if (currentTrackId !== null) {
-        console.log('[Spotify] ไม่มีเพลงที่กำลังเล่น');
-        currentTrackId = null;
-        currentLyrics = null;
-      }
-      return;
-    }
-
-    if (state.trackId !== currentTrackId) {
-      currentTrackId = state.trackId;
-      currentLyrics = null;
-      console.log(`\n[Spotify] กำลังเล่น: ${state.title} - ${state.artist}`);
-
-      const lyrics = await fetchSyncedLyrics(state);
-      // ตรวจสอบว่าเพลงยังไม่เปลี่ยนระหว่างรอโหลดเนื้อเพลง
-      if (currentTrackId === state.trackId) {
-        currentLyrics = lyrics;
-        if (lyrics && lyrics.length > 0) {
-          console.log(`[LRCLIB] พบเนื้อเพลงแบบมีเวลา (${lyrics.length} บรรทัด)`);
-        } else {
-          console.log('[LRCLIB] ไม่พบเนื้อเพลงแบบมีเวลาสำหรับเพลงนี้');
-        }
-      }
-    }
+    spotifyTrack = state ? { ...state, source: 'spotify' } : null;
   } catch (err) {
     console.error(`[Error] ดึงข้อมูล Spotify ไม่สำเร็จ: ${err.message}`);
   } finally {
-    isPolling = false;
+    isPollingSpotify = false;
   }
+}
+
+function getActiveTrack() {
+  // ถ้า Spotify กำลังเล่นอยู่ ให้ใช้ Spotify ก่อน
+  if (spotifyTrack && spotifyTrack.isPlaying) {
+    return spotifyTrack;
+  }
+  // ถ้าไม่ได้เปิด Spotify ให้เช็กเพลงจาก YouTube Extension
+  if (youtube) {
+    const ytTrack = youtube.getCurrentlyPlaying();
+    if (ytTrack && ytTrack.isPlaying) {
+      return ytTrack;
+    }
+  }
+  return null;
 }
 
 async function tickLyrics() {
@@ -88,29 +129,39 @@ async function tickLyrics() {
   isTicking = true;
 
   try {
-    if (!currentTrack || !currentTrack.isPlaying) {
+    const track = getActiveTrack();
+
+    if (!track) {
+      if (activeTrackId !== null) {
+        activeTrackId = null;
+        activeLyrics = null;
+      }
       if (config.clearOnPause) {
         await discord.clearStatus();
       }
       return;
     }
 
-    const elapsed = Date.now() - currentTrack.fetchedAt;
+    if (track.trackId !== activeTrackId && track.trackId !== loadingTrackId) {
+      void ensureLyricsLoaded(track);
+    }
+
+    const elapsed = Date.now() - track.fetchedAt;
     const estimatedProgressMs = Math.min(
-      currentTrack.durationMs,
-      currentTrack.progressMs + elapsed + config.lyricOffsetMs
+      track.durationMs,
+      track.progressMs + elapsed + config.lyricOffsetMs
     );
 
     let targetText = null;
-    if (currentLyrics && currentLyrics.length > 0) {
-      const line = getActiveLyricLine(currentLyrics, estimatedProgressMs);
+    if (activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0) {
+      const line = getActiveLyricLine(activeLyrics, estimatedProgressMs);
       if (line) {
         targetText = line;
-      } else if (config.fallbackToTrackInfo) {
-        targetText = `${currentTrack.title} - ${currentTrack.artist}`;
+      } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
+        targetText = `${track.title} - ${track.artist}`;
       }
-    } else if (config.fallbackToTrackInfo) {
-      targetText = `${currentTrack.title} - ${currentTrack.artist}`;
+    } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
+      targetText = `${track.title} - ${track.artist}`;
     }
 
     if (targetText) {
@@ -118,6 +169,9 @@ async function tickLyrics() {
       if (updated) {
         console.log(`[Status] ${config.emoji} ${targetText}`);
       }
+    } else if (track.source === 'youtube' && loadingTrackId !== track.trackId && config.clearOnPause) {
+      // สำหรับ YouTube ถ้าไม่มีเนื้อเพลงหรืออยู่ช่วงไม่มีท่อนร้อง ให้ล้าง Status ไม่ให้ค้างชื่อคลิปหรือท่อนเก่า
+      await discord.clearStatus();
     }
   } catch (err) {
     console.error(`[Error] ${err.message}`);
@@ -133,6 +187,9 @@ async function shutdown() {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log('\nกำลังปิดโปรแกรม...');
+  if (youtube) {
+    youtube.close();
+  }
   if (config.clearOnPause) {
     try {
       await discord.clearStatus();
@@ -147,9 +204,13 @@ async function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-console.log('🎵 เริ่มทำงาน Discord Spotify Lyrics Status แล้ว (กด Ctrl+C เพื่อหยุด)');
-await pollSpotify();
+console.log('🎵 เริ่มทำงาน Discord Lyrics Status แล้ว (กด Ctrl+C เพื่อหยุด)');
+if (youtube) {
+  youtube.start();
+}
+if (spotify) {
+  await pollSpotify();
+  setInterval(pollSpotify, SPOTIFY_POLL_MS);
+}
 await tickLyrics();
-
-setInterval(pollSpotify, SPOTIFY_POLL_MS);
 setInterval(tickLyrics, TICK_MS);

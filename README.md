@@ -54,3 +54,18 @@ npm start
 - `npm run stop:bg` — หยุดโปรแกรมที่รันอยู่ในพื้นหลัง
 - `npm run startup:on` — ตั้งค่าให้รันอัตโนมัติทุกครั้งที่เปิดคอม
 - `npm run startup:off` — ยกเลิกการรันอัตโนมัติตอนเปิดคอม
+
+---
+
+## วิธีใช้งานร่วมกับ YouTube / YouTube Music (เฉพาะเพลงเท่านั้น)
+
+ระบบจะกรอง **โฆษณา**, **หนัง/คลิปยาวเกิน 10 นาที**, และ **คลิปที่ไม่ใช่หมวดเพลง** ออกทั้งหมด และจะแสดงบน Discord **เฉพาะเมื่อหาเนื้อเพลงแบบมีเวลาใน LRCLIB เจอเท่านั้น**
+
+### ขั้นตอนติดตั้ง Extension (Chrome / Edge / Brave / Opera)
+1. เปิดเบราว์เซอร์แล้วไปที่หน้า Extensions:
+   - Chrome: `chrome://extensions`
+   - Edge: `edge://extensions`
+   - Brave: `brave://extensions`
+2. เปิดสวิตช์ **Developer mode** (โหมดนักพัฒนาซอฟต์แวร์) มุมขวาบน
+3. กด **Load unpacked** (โหลดที่แตกไฟล์แล้ว) แล้วเลือกโฟลเดอร์ `youtube-extension` ในโปรเจกต์นี้
+4. รีเฟรชแท็บ YouTube / YouTube Music แล้วเปิดเพลงฟังได้เลย (ถ้าเปิด Spotify อยู่จะใช้ Spotify ก่อน ถ้าไม่ได้เปิด Spotify จะสลับมาใช้ YouTube ให้อัตโนมัติ)
