@@ -1,0 +1,17 @@
+{
+  "name": "discord-spotify-lyrics-status",
+  "version": "1.0.0",
+  "description": "Sync real-time Spotify lyrics to Discord Custom Status using LRCLIB",
+  "type": "module",
+  "scripts": {
+    "auth": "node src/auth.js",
+    "start": "node src/index.js",
+    "start:bg": "wscript scripts/start-hidden.vbs",
+    "stop:bg": "powershell -ExecutionPolicy Bypass -File scripts/stop-bg.ps1",
+    "startup:on": "powershell -ExecutionPolicy Bypass -File scripts/install-startup.ps1",
+    "startup:off": "powershell -ExecutionPolicy Bypass -File scripts/uninstall-startup.ps1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
