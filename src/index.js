@@ -1,5 +1,5 @@
 import { loadEnv, requireEnv } from './env.js';
-import { SpotifyClient } from './spotify.js';
+import { SpotifyClientPool } from './spotify.js';
 import { YouTubeBridge } from './youtube.js';
 import { fetchSyncedLyrics, getActiveLyricLine } from './lyrics.js';
 import { DiscordStatusClient } from './discord.js';
@@ -24,23 +24,28 @@ const config = {
   youtubeMaxDurationSec: Number(process.env.YOUTUBE_MAX_DURATION_SEC || 900),
 };
 
-const hasSpotifyConfig = Boolean(
-  process.env.SPOTIFY_CLIENT_ID?.trim() &&
-  process.env.SPOTIFY_CLIENT_SECRET?.trim() &&
-  process.env.SPOTIFY_REFRESH_TOKEN?.trim()
-);
+function loadSpotifyAppsFromEnv() {
+  const apps = [];
+  for (let i = 1; i <= 10; i++) {
+    const suffix = i === 1 ? '' : `_${i}`;
+    const clientId = process.env[`SPOTIFY_CLIENT_ID${suffix}`]?.trim();
+    const clientSecret = process.env[`SPOTIFY_CLIENT_SECRET${suffix}`]?.trim();
+    const refreshToken = process.env[`SPOTIFY_REFRESH_TOKEN${suffix}`]?.trim();
+    if (clientId && clientSecret && refreshToken) {
+      apps.push({ clientId, clientSecret, refreshToken, label: `App #${i}` });
+    }
+  }
+  return apps;
+}
+
+const spotifyApps = loadSpotifyAppsFromEnv();
+const hasSpotifyConfig = spotifyApps.length > 0;
 
 if (!hasSpotifyConfig && !config.youtubeEnabled) {
   throw new Error('ต้องเปิดใช้งานอย่างน้อย 1 แหล่งเพลง (Spotify หรือ YouTube) ในไฟล์ .env');
 }
 
-const spotify = hasSpotifyConfig
-  ? new SpotifyClient({
-      clientId: process.env.SPOTIFY_CLIENT_ID.trim(),
-      clientSecret: process.env.SPOTIFY_CLIENT_SECRET.trim(),
-      refreshToken: process.env.SPOTIFY_REFRESH_TOKEN.trim(),
-    })
-  : null;
+const spotify = hasSpotifyConfig ? new SpotifyClientPool(spotifyApps) : null;
 
 const youtube = config.youtubeEnabled
   ? new YouTubeBridge({
@@ -239,6 +244,7 @@ if (youtube) {
   youtube.start();
 }
 if (spotify) {
+  console.log(`[Spotify] โหลด App ทั้งหมด ${spotify.size} ตัว${spotify.size > 1 ? ' (สลับอัตโนมัติเมื่อติด Rate Limit)' : ''}`);
   await pollSpotify();
   scheduleNextSpotifyPoll();
 }

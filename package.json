@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "auth": "node src/auth.js",
+    "auth:2": "node src/auth.js 2",
     "start": "node src/index.js",
     "start:bg": "wscript scripts/start-hidden.vbs",
     "stop:bg": "powershell -ExecutionPolicy Bypass -File scripts/stop-bg.ps1",

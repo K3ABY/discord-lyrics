@@ -4,10 +4,19 @@ import { exec } from 'node:child_process';
 import { loadEnv, requireEnv, upsertEnvVar } from './env.js';
 
 loadEnv();
-requireEnv(['SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET']);
 
-const clientId = process.env.SPOTIFY_CLIENT_ID.trim();
-const clientSecret = process.env.SPOTIFY_CLIENT_SECRET.trim();
+const slotArg = process.argv[2]?.trim();
+const slot = slotArg && /^\d+$/.test(slotArg) && Number(slotArg) >= 2 ? Number(slotArg) : 1;
+const suffix = slot === 1 ? '' : `_${slot}`;
+
+const clientIdKey = `SPOTIFY_CLIENT_ID${suffix}`;
+const clientSecretKey = `SPOTIFY_CLIENT_SECRET${suffix}`;
+const refreshTokenKey = `SPOTIFY_REFRESH_TOKEN${suffix}`;
+
+requireEnv([clientIdKey, clientSecretKey]);
+
+const clientId = process.env[clientIdKey].trim();
+const clientSecret = process.env[clientSecretKey].trim();
 const redirectUri = (process.env.SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:8888/callback').trim();
 
 const parsedRedirect = new URL(redirectUri);
@@ -83,15 +92,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    upsertEnvVar('SPOTIFY_REFRESH_TOKEN', tokenData.refresh_token);
+    upsertEnvVar(refreshTokenKey, tokenData.refresh_token);
 
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(
-      '<h2>เชื่อมต่อ Spotify สำเร็จแล้ว!</h2>' +
-      '<p>บันทึก <code>SPOTIFY_REFRESH_TOKEN</code> ลงในไฟล์ <code>.env</code> เรียบร้อย ปิดหน้าต่างนี้แล้วรัน <code>npm start</code> ได้เลยครับ</p>'
+      `<h2>เชื่อมต่อ Spotify App #${slot} สำเร็จแล้ว!</h2>` +
+      `<p>บันทึก <code>${refreshTokenKey}</code> ลงในไฟล์ <code>.env</code> เรียบร้อย ปิดหน้าต่างนี้แล้วรัน <code>npm start</code> ได้เลยครับ</p>`
     );
 
-    console.log('\n✅ บันทึก SPOTIFY_REFRESH_TOKEN ลงในไฟล์ .env เรียบร้อยแล้ว!');
+    console.log(`\n✅ บันทึก ${refreshTokenKey} (App #${slot}) ลงในไฟล์ .env เรียบร้อยแล้ว!`);
     console.log('ตอนนี้คุณสามารถรัน "npm start" เพื่อเริ่มใช้งานได้เลย');
     server.close(() => process.exit(0));
   } catch (err) {

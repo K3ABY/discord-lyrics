@@ -2,13 +2,18 @@ const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const CURRENTLY_PLAYING_URL = 'https://api.spotify.com/v1/me/player/currently-playing?additional_types=track';
 
 export class SpotifyClient {
-  constructor({ clientId, clientSecret, refreshToken }) {
+  constructor({ clientId, clientSecret, refreshToken, label = 'App #1' }) {
     this.clientId = clientId;
     this.clientSecret = clientSecret;
     this.refreshToken = refreshToken;
+    this.label = label;
     this.accessToken = null;
     this.tokenExpiresAt = 0;
     this.rateLimitedUntil = 0;
+  }
+
+  isRateLimited() {
+    return Date.now() < this.rateLimitedUntil;
   }
 
   async refreshAccessToken() {
@@ -29,7 +34,7 @@ export class SpotifyClient {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Spotify token refresh failed (${res.status}): ${errText}`);
+      throw new Error(`[${this.label}] Spotify token refresh failed (${res.status}): ${errText}`);
     }
 
     const data = await res.json();
@@ -49,7 +54,7 @@ export class SpotifyClient {
   }
 
   async getCurrentlyPlaying() {
-    if (Date.now() < this.rateLimitedUntil) {
+    if (this.isRateLimited()) {
       return { rateLimited: true };
     }
 
@@ -74,13 +79,13 @@ export class SpotifyClient {
     if (res.status === 429) {
       const retryAfter = Number(res.headers.get('retry-after') || 5);
       this.rateLimitedUntil = Date.now() + retryAfter * 1000;
-      console.warn(`[Spotify] ติด Rate Limit รอ ${retryAfter} วินาที...`);
+      console.warn(`[Spotify ${this.label}] ติด Rate Limit รอ ${retryAfter} วินาที...`);
       return { rateLimited: true };
     }
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Spotify API error (${res.status}): ${errText}`);
+      throw new Error(`[${this.label}] Spotify API error (${res.status}): ${errText}`);
     }
 
     const data = await res.json();
@@ -102,5 +107,46 @@ export class SpotifyClient {
       progressMs: data.progress_ms || 0,
       fetchedAt: syncedAt,
     };
+  }
+}
+
+export class SpotifyClientPool {
+  constructor(configs) {
+    this.clients = configs.map(
+      (cfg, idx) => new SpotifyClient({ ...cfg, label: cfg.label || `App #${idx + 1}` })
+    );
+    this.activeIndex = 0;
+  }
+
+  get size() {
+    return this.clients.length;
+  }
+
+  async getCurrentlyPlaying() {
+    const total = this.clients.length;
+    if (total === 0) return null;
+
+    for (let attempt = 0; attempt < total; attempt++) {
+      const idx = (this.activeIndex + attempt) % total;
+      const client = this.clients[idx];
+
+      if (client.isRateLimited()) {
+        continue;
+      }
+
+      if (idx !== this.activeIndex) {
+        console.log(`[Spotify] สลับไปใช้ ${client.label} อัตโนมัติ`);
+        this.activeIndex = idx;
+      }
+
+      const result = await client.getCurrentlyPlaying();
+      if (result?.rateLimited) {
+        continue;
+      }
+
+      return result;
+    }
+
+    return { rateLimited: true };
   }
 }
