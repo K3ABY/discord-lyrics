@@ -9,7 +9,7 @@ function truncate(text, maxLen = MAX_STATUS_LENGTH) {
 }
 
 export class DiscordStatusClient {
-  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 3000 }) {
+  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 15000 }) {
     this.token = token;
     this.emoji = emoji;
     this.minUpdateIntervalMs = Math.max(1000, minUpdateIntervalMs);

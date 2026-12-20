@@ -16,7 +16,7 @@ const TICK_MS = 150;
 
 const config = {
   emoji: process.env.STATUS_EMOJI ?? '🎵',
-  minUpdateIntervalMs: Number(process.env.MIN_UPDATE_INTERVAL_MS || 3000),
+  minUpdateIntervalMs: Number(process.env.MIN_UPDATE_INTERVAL_MS || 15000),
   lyricOffsetMs: Number(process.env.LYRIC_OFFSET_MS || 1200),
   clearOnPause: (process.env.CLEAR_ON_PAUSE || 'true').toLowerCase() === 'true',
   fallbackToTrackInfo: (process.env.FALLBACK_TO_TRACK_INFO || 'true').toLowerCase() === 'true',
