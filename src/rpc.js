@@ -193,7 +193,6 @@ export class DiscordRpcClient {
       },
       assets: {
         large_image: largeImage,
-        large_text: details,
       },
     };
 
