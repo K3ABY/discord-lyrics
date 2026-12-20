@@ -33,6 +33,8 @@ npm run auth
 ```
 เบราว์เซอร์จะเปิดหน้าล็อกอิน Spotify เมื่อกดยอมรับ ระบบจะบันทึก `SPOTIFY_REFRESH_TOKEN` ลงในไฟล์ `.env` ให้โดยอัตโนมัติ
 
+> **เพิ่ม App สำรอง (กัน Spotify Rate Limit):** สามารถเพิ่ม `SPOTIFY_CLIENT_ID_2` / `SPOTIFY_CLIENT_SECRET_2` และ `_3` ใน `.env` แล้วรัน `npm run auth:2` กับ `npm run auth:3` ได้เลย ระบบจะสลับตัวให้อัตโนมัติเมื่อมีตัวใดตัวหนึ่งติด Rate Limit
+
 ### 4. ใส่ `DISCORD_TOKEN` ในไฟล์ `.env`
 1. เปิด Discord บนเว็บ (https://discord.com/app) แล้วกด `F12` เปิด DevTools
 2. ไปที่แท็บ **Network** แล้วพิมพ์กรองว่า `api/v9` (ลองกดเปลี่ยนห้องแชทสัก 1 ครั้ง)
