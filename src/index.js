@@ -224,8 +224,13 @@ async function tickLyrics() {
       if (updated) {
         console.log(`[Status] ${config.emoji} ${targetText}`);
       }
-    } else if (track.source === 'youtube' && loadingTrackId !== track.trackId && config.clearOnPause) {
-      // สำหรับ YouTube ถ้าไม่มีเนื้อเพลงหรืออยู่ช่วงไม่มีท่อนร้อง ให้ล้าง Status ไม่ให้ค้างชื่อคลิปหรือท่อนเก่า
+    } else if (
+      track.source === 'youtube' &&
+      loadingTrackId !== track.trackId &&
+      (!activeLyrics || activeLyrics.length === 0) &&
+      config.clearOnPause
+    ) {
+      // สำหรับ YouTube ถ้าเพลงนี้ไม่มีเนื้อเพลงเลย ให้ล้าง Status ออก (แต่ถ้าแค่เว้นท่อนดนตรีระหว่างเพลง ไม่ต้องยิงลบให้เปลืองโควต้า)
       await discord.clearStatus();
     }
   } catch (err) {
