@@ -51,7 +51,7 @@ export class DiscordStatusClient {
 
     const ok = await this.sendStatusPayload(null);
     if (ok) {
-      console.log('[Discord] ลบ Custom Status ออกแล้ว (กำลังพักโควต้า แสดงเนื้อเพลงบน RPC แทนชั่วคราว)');
+      console.log('[Discord] ลบ Custom Status ออกแล้ว (กำลังพักโควต้า 10 นาที)');
     }
   }
 
@@ -103,7 +103,7 @@ export class DiscordStatusClient {
           this.pendingCooldownClear = true;
         }
         console.warn(
-          `[Discord] ติด Rate Limit (${retrySec.toFixed(1)} วิ) -> พัก Custom Status ${cooldownMin} นาที และย้ายเนื้อเพลงไปขึ้นบน RPC ชั่วคราว`
+          `[Discord] ติด Rate Limit (${retrySec.toFixed(1)} วิ) -> ลบและพัก Custom Status ${cooldownMin} นาที`
         );
       } else if (normalized === null) {
         // ถ้าจังหวะลบ Status ยังโดน 429 ให้ลองลบอีกครั้งหลังพ้น retry_after

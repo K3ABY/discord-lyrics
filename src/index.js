@@ -210,20 +210,11 @@ async function tickLyrics() {
       targetText = `${track.title} - ${track.artist}`;
     }
 
-    const inStatusCooldown = discord.isInCooldown();
-
     // อัปเดต Discord Rich Presence (ปกเพลง + ชื่อเพลง + ศิลปิน + แถบเวลา) เฉพาะตอนฟังเพลงบน YouTube
-    // และระหว่างที่ Custom Status กำลังพักคูลดาวน์ 10 นาที ให้โชว์เนื้อเพลงที่บรรทัดที่ 3 (large_text) ของ RPC แทน
     if (rpc) {
       if (track.source === 'youtube') {
         if (track.isYouTubeMusic || hasVerifiedLyrics) {
-          const rpcLyric = inStatusCooldown && targetText
-            ? `${config.emoji ? `${config.emoji} ` : ''}${targetText}`
-            : null;
-          const rpcUpdated = rpc.setYouTubeTrack(track, rawProgressMs, { lyricText: rpcLyric });
-          if (rpcUpdated && rpcLyric) {
-            console.log(`[RPC] ${rpcLyric}`);
-          }
+          rpc.setYouTubeTrack(track, rawProgressMs);
         } else if (loadingTrackId !== track.trackId) {
           rpc.clear();
         }
@@ -233,7 +224,7 @@ async function tickLyrics() {
       }
     }
 
-    if (inStatusCooldown) {
+    if (discord.isInCooldown()) {
       return;
     }
 
