@@ -12,7 +12,7 @@ const TICK_MS = 150;
 
 const config = {
   emoji: process.env.STATUS_EMOJI ?? '🎵',
-  minUpdateIntervalMs: Number(process.env.MIN_UPDATE_INTERVAL_MS || 1500),
+  minUpdateIntervalMs: Number(process.env.MIN_UPDATE_INTERVAL_MS || 3000),
   lyricOffsetMs: Number(process.env.LYRIC_OFFSET_MS || 1200),
   clearOnPause: (process.env.CLEAR_ON_PAUSE || 'true').toLowerCase() === 'true',
   fallbackToTrackInfo: (process.env.FALLBACK_TO_TRACK_INFO || 'true').toLowerCase() === 'true',
@@ -192,7 +192,7 @@ async function shutdown() {
   }
   if (config.clearOnPause) {
     try {
-      await discord.clearStatus();
+      await discord.clearStatus({ force: true });
       console.log('ลบ Custom Status เรียบร้อยแล้ว');
     } catch {
       // ignore error during shutdown

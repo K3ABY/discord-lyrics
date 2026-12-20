@@ -9,13 +9,24 @@ function truncate(text, maxLen = MAX_STATUS_LENGTH) {
 }
 
 export class DiscordStatusClient {
-  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 1500 }) {
+  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 3000 }) {
     this.token = token;
     this.emoji = emoji;
-    this.minUpdateIntervalMs = Math.max(800, minUpdateIntervalMs);
-    this.lastSentText = undefined;
+    this.minUpdateIntervalMs = Math.max(1000, minUpdateIntervalMs);
+    this.lastSentText = null;
     this.lastSentAt = 0;
     this.rateLimitedUntil = 0;
+  }
+
+  updateRateLimitFromHeaders(headers) {
+    const remaining = headers.get('x-ratelimit-remaining');
+    const resetAfter = headers.get('x-ratelimit-reset-after');
+    if (remaining !== null && Number(remaining) <= 0 && resetAfter !== null) {
+      const waitMs = Math.ceil(Number(resetAfter) * 1000) + 250;
+      if (Number.isFinite(waitMs) && waitMs > 0) {
+        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + waitMs);
+      }
+    }
   }
 
   async setStatus(text, { force = false } = {}) {
@@ -26,9 +37,12 @@ export class DiscordStatusClient {
     }
 
     const now = Date.now();
-    if (!force) {
-      if (now < this.rateLimitedUntil) return false;
-      if (now - this.lastSentAt < this.minUpdateIntervalMs) return false;
+    // ห้ามส่งซ้ำระหว่างติด Rate Limit แม้จะ force ก็ตาม (ยกเว้นจะยังไม่ติดลิมิต)
+    if (now < this.rateLimitedUntil) {
+      return false;
+    }
+    if (!force && now - this.lastSentAt < this.minUpdateIntervalMs) {
+      return false;
     }
 
     const requestStartedAt = Date.now();
@@ -50,12 +64,14 @@ export class DiscordStatusClient {
       body: JSON.stringify(payload),
     });
 
+    this.updateRateLimitFromHeaders(res.headers);
+
     if (res.status === 401) {
       throw new Error('DISCORD_TOKEN ไม่ถูกต้องหรือหมดอายุแล้ว กรุณาตรวจสอบในไฟล์ .env');
     }
 
     if (res.status === 429) {
-      let retrySec = 5;
+      let retrySec = Number(res.headers.get('retry-after') || 5);
       try {
         const body = await res.json();
         if (typeof body?.retry_after === 'number') {
@@ -80,8 +96,8 @@ export class DiscordStatusClient {
     return true;
   }
 
-  async clearStatus() {
+  async clearStatus({ force = false } = {}) {
     if (this.lastSentText === null) return;
-    await this.setStatus(null, { force: true });
+    await this.setStatus(null, { force });
   }
 }
