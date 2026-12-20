@@ -3,6 +3,7 @@ import { SpotifyClientPool } from './spotify.js';
 import { YouTubeBridge } from './youtube.js';
 import { fetchSyncedLyrics, getActiveLyricLine } from './lyrics.js';
 import { DiscordStatusClient } from './discord.js';
+import { DiscordRpcClient } from './rpc.js';
 
 loadEnv();
 requireEnv(['DISCORD_TOKEN']);
@@ -59,6 +60,9 @@ const discord = new DiscordStatusClient({
   emoji: config.emoji,
   minUpdateIntervalMs: config.minUpdateIntervalMs,
 });
+
+const discordClientId = process.env.DISCORD_CLIENT_ID?.trim() || '';
+const rpc = discordClientId ? new DiscordRpcClient({ clientId: discordClientId }) : null;
 
 let spotifyTrack = null;
 let lastSpotifyActiveAt = Date.now();
@@ -168,6 +172,9 @@ async function tickLyrics() {
         activeTrackId = null;
         activeLyrics = null;
       }
+      if (rpc) {
+        rpc.clear();
+      }
       if (config.clearOnPause) {
         await discord.clearStatus();
       }
@@ -179,10 +186,26 @@ async function tickLyrics() {
     }
 
     const elapsed = Date.now() - track.fetchedAt;
+    const rawProgressMs = Math.min(track.durationMs, track.progressMs + elapsed);
     const estimatedProgressMs = Math.min(
       track.durationMs,
-      track.progressMs + elapsed + config.lyricOffsetMs
+      rawProgressMs + config.lyricOffsetMs
     );
+
+    // อัปเดต Discord Rich Presence (ปกเพลง + ชื่อเพลง + ศิลปิน + แถบเวลา) เฉพาะตอนฟังเพลงบน YouTube
+    if (rpc) {
+      if (track.source === 'youtube') {
+        const hasVerifiedLyrics = activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0;
+        if (track.isYouTubeMusic || hasVerifiedLyrics) {
+          rpc.setYouTubeTrack(track, rawProgressMs);
+        } else if (loadingTrackId !== track.trackId) {
+          rpc.clear();
+        }
+      } else {
+        // ตอนฟัง Spotify ให้ล้าง YouTube RPC ออก เพื่อไม่ให้ชนกับ Spotify RPC เดิมของ Discord
+        rpc.clear();
+      }
+    }
 
     let targetText = null;
     if (activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0) {
@@ -225,6 +248,9 @@ async function shutdown() {
   if (youtube) {
     youtube.close();
   }
+  if (rpc) {
+    rpc.close();
+  }
   if (config.clearOnPause) {
     try {
       await discord.clearStatus({ force: true });
@@ -242,6 +268,9 @@ process.on('SIGTERM', shutdown);
 console.log('🎵 เริ่มทำงาน Discord Lyrics Status แล้ว (กด Ctrl+C เพื่อหยุด)');
 if (youtube) {
   youtube.start();
+}
+if (rpc) {
+  rpc.start();
 }
 if (spotify) {
   console.log(`[Spotify] โหลด App ทั้งหมด ${spotify.size} ตัว${spotify.size > 1 ? ' (สลับอัตโนมัติเมื่อติด Rate Limit)' : ''}`);

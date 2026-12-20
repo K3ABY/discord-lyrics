@@ -78,6 +78,8 @@
     let videoId = new URLSearchParams(location.search).get('v') || '';
     let title = '';
     let channel = '';
+    let thumbnailUrl = '';
+    let url = '';
     let isMusic = false;
 
     if (isYtm) {
@@ -90,12 +92,23 @@
         const bylineText = document.querySelector('ytmusic-player-bar .byline')?.textContent || '';
         channel = bylineText.split('•')[0].trim();
       }
+      const thumbImg = document.querySelector('ytmusic-player-bar img.image');
+      if (thumbImg?.src && thumbImg.src.startsWith('http')) {
+        // อัปสเกลรูปปกจาก YouTube Music ให้ชัดขึ้น (เช่น w60-h60 -> w544-h544)
+        thumbnailUrl = thumbImg.src.replace(/w\d+-h\d+/i, 'w544-h544');
+      }
       if (!videoId) {
         const titleLink = document.querySelector('a.ytp-title-link')?.href || '';
         try {
           videoId = new URL(titleLink).searchParams.get('v') || '';
         } catch {
           // ignore
+        }
+      }
+      if (videoId && !videoId.includes('|')) {
+        url = `https://music.youtube.com/watch?v=${videoId}`;
+        if (!thumbnailUrl) {
+          thumbnailUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
       }
       if (!videoId && title) {
@@ -110,6 +123,8 @@
         document.title.replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '').trim();
       channel =
         document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner #channel-name a')?.textContent?.trim() || '';
+      thumbnailUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+      url = `https://www.youtube.com/watch?v=${videoId}`;
       isMusic = detectMusicOnYouTubeWatch(channel);
     }
 
@@ -125,6 +140,8 @@
       videoId,
       title,
       channel,
+      thumbnailUrl,
+      url,
       durationMs: Math.round(video.duration * 1000),
       progressMs: Math.round(video.currentTime * 1000),
     };

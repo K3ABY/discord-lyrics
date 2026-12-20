@@ -71,3 +71,12 @@ npm start
 2. เปิดสวิตช์ **Developer mode** (โหมดนักพัฒนาซอฟต์แวร์) มุมขวาบน
 3. กด **Load unpacked** (โหลดที่แตกไฟล์แล้ว) แล้วเลือกโฟลเดอร์ `youtube-extension` ในโปรเจกต์นี้
 4. รีเฟรชแท็บ YouTube / YouTube Music แล้วเปิดเพลงฟังได้เลย (ถ้าเปิด Spotify อยู่จะใช้ Spotify ก่อน ถ้าไม่ได้เปิด Spotify จะสลับมาใช้ YouTube ให้อัตโนมัติ)
+
+### เปิดแสดงปกเพลง + ชื่อเพลงบน Discord Rich Presence (RPC) ตอนฟัง YouTube
+1. ไปที่ https://discord.com/developers/applications แล้วกด **New Application**
+2. ตั้งชื่อ App ที่อยากให้ขึ้นบนโปรไฟล์ เช่น `YouTube Music` (จะขึ้นว่า *Listening to YouTube Music*)
+3. คัดลอก **Application ID** มาใส่ในไฟล์ `.env`:
+   ```env
+   DISCORD_CLIENT_ID=your_application_id
+   ```
+4. รีสตาร์ทโปรแกรม (และกดปุ่ม Reload ที่ตัว Extension 1 ครั้ง) — เวลาฟังเพลงบน YouTube จะขึ้นทั้ง **ปกเพลง + ชื่อเพลง + ศิลปิน + แถบเวลา** บน RPC และ **เนื้อเพลงแบบ Real-time** บน Custom Status พร้อมกัน!
