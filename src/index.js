@@ -7,7 +7,10 @@ import { DiscordStatusClient } from './discord.js';
 loadEnv();
 requireEnv(['DISCORD_TOKEN']);
 
-const SPOTIFY_POLL_MS = 3000;
+const SPOTIFY_POLL_PLAYING_MS = 10_000;
+const SPOTIFY_POLL_IDLE_MS = 30_000;
+const SPOTIFY_POLL_DEEP_IDLE_MS = 60_000;
+const DEEP_IDLE_AFTER_MS = 5 * 60_000;
 const TICK_MS = 150;
 
 const config = {
@@ -53,6 +56,8 @@ const discord = new DiscordStatusClient({
 });
 
 let spotifyTrack = null;
+let lastSpotifyActiveAt = Date.now();
+let spotifyPollTimer = null;
 let activeTrackId = null;
 let activeLyrics = null;
 let loadingTrackId = null;
@@ -93,6 +98,25 @@ async function ensureLyricsLoaded(track) {
   }
 }
 
+function getNextSpotifyPollDelay() {
+  if (spotifyTrack && spotifyTrack.isPlaying) {
+    return SPOTIFY_POLL_PLAYING_MS;
+  }
+  if (Date.now() - lastSpotifyActiveAt > DEEP_IDLE_AFTER_MS) {
+    return SPOTIFY_POLL_DEEP_IDLE_MS;
+  }
+  return SPOTIFY_POLL_IDLE_MS;
+}
+
+function scheduleNextSpotifyPoll() {
+  if (!spotify || isShuttingDown) return;
+  if (spotifyPollTimer) clearTimeout(spotifyPollTimer);
+  spotifyPollTimer = setTimeout(async () => {
+    await pollSpotify();
+    scheduleNextSpotifyPoll();
+  }, getNextSpotifyPollDelay());
+}
+
 async function pollSpotify() {
   if (!spotify || isPollingSpotify || isShuttingDown) return;
   isPollingSpotify = true;
@@ -102,6 +126,9 @@ async function pollSpotify() {
     if (state?.rateLimited) return;
 
     spotifyTrack = state ? { ...state, source: 'spotify' } : null;
+    if (spotifyTrack?.isPlaying) {
+      lastSpotifyActiveAt = Date.now();
+    }
   } catch (err) {
     console.error(`[Error] ดึงข้อมูล Spotify ไม่สำเร็จ: ${err.message}`);
   } finally {
@@ -186,6 +213,9 @@ async function tickLyrics() {
 async function shutdown() {
   if (isShuttingDown) return;
   isShuttingDown = true;
+  if (spotifyPollTimer) {
+    clearTimeout(spotifyPollTimer);
+  }
   console.log('\nกำลังปิดโปรแกรม...');
   if (youtube) {
     youtube.close();
@@ -210,7 +240,7 @@ if (youtube) {
 }
 if (spotify) {
   await pollSpotify();
-  setInterval(pollSpotify, SPOTIFY_POLL_MS);
+  scheduleNextSpotifyPoll();
 }
 await tickLyrics();
 setInterval(tickLyrics, TICK_MS);
