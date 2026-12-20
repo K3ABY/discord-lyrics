@@ -17,6 +17,7 @@ const TICK_MS = 150;
 const config = {
   emoji: process.env.STATUS_EMOJI ?? '🎵',
   minUpdateIntervalMs: Number(process.env.MIN_UPDATE_INTERVAL_MS || 15000),
+  statusCooldownMs: Number(process.env.STATUS_COOLDOWN_MINUTES || 10) * 60_000,
   lyricOffsetMs: Number(process.env.LYRIC_OFFSET_MS || 1200),
   clearOnPause: (process.env.CLEAR_ON_PAUSE || 'true').toLowerCase() === 'true',
   fallbackToTrackInfo: (process.env.FALLBACK_TO_TRACK_INFO || 'true').toLowerCase() === 'true',
@@ -59,6 +60,7 @@ const discord = new DiscordStatusClient({
   token: process.env.DISCORD_TOKEN.trim(),
   emoji: config.emoji,
   minUpdateIntervalMs: config.minUpdateIntervalMs,
+  cooldownMs: config.statusCooldownMs,
 });
 
 const discordClientId = process.env.DISCORD_CLIENT_ID?.trim() || '';
@@ -165,6 +167,9 @@ async function tickLyrics() {
   isTicking = true;
 
   try {
+    // ถ้าก่อนหน้านี้เพิ่งติด 429 ให้เคลียร์ Custom Status ทันทีที่พ้น retry_after
+    await discord.processPendingClear();
+
     const track = getActiveTrack();
 
     if (!track) {
@@ -192,12 +197,33 @@ async function tickLyrics() {
       rawProgressMs + config.lyricOffsetMs
     );
 
+    let targetText = null;
+    const hasVerifiedLyrics = activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0;
+    if (hasVerifiedLyrics) {
+      const line = getActiveLyricLine(activeLyrics, estimatedProgressMs);
+      if (line) {
+        targetText = line;
+      } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
+        targetText = `${track.title} - ${track.artist}`;
+      }
+    } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
+      targetText = `${track.title} - ${track.artist}`;
+    }
+
+    const inStatusCooldown = discord.isInCooldown();
+
     // อัปเดต Discord Rich Presence (ปกเพลง + ชื่อเพลง + ศิลปิน + แถบเวลา) เฉพาะตอนฟังเพลงบน YouTube
+    // และระหว่างที่ Custom Status กำลังพักคูลดาวน์ 10 นาที ให้โชว์เนื้อเพลงที่บรรทัดที่ 3 (large_text) ของ RPC แทน
     if (rpc) {
       if (track.source === 'youtube') {
-        const hasVerifiedLyrics = activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0;
         if (track.isYouTubeMusic || hasVerifiedLyrics) {
-          rpc.setYouTubeTrack(track, rawProgressMs);
+          const rpcLyric = inStatusCooldown && targetText
+            ? `${config.emoji ? `${config.emoji} ` : ''}${targetText}`
+            : null;
+          const rpcUpdated = rpc.setYouTubeTrack(track, rawProgressMs, { lyricText: rpcLyric });
+          if (rpcUpdated && rpcLyric) {
+            console.log(`[RPC] ${rpcLyric}`);
+          }
         } else if (loadingTrackId !== track.trackId) {
           rpc.clear();
         }
@@ -207,16 +233,8 @@ async function tickLyrics() {
       }
     }
 
-    let targetText = null;
-    if (activeTrackId === track.trackId && activeLyrics && activeLyrics.length > 0) {
-      const line = getActiveLyricLine(activeLyrics, estimatedProgressMs);
-      if (line) {
-        targetText = line;
-      } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
-        targetText = `${track.title} - ${track.artist}`;
-      }
-    } else if (track.source === 'spotify' && config.fallbackToTrackInfo) {
-      targetText = `${track.title} - ${track.artist}`;
+    if (inStatusCooldown) {
+      return;
     }
 
     if (targetText) {

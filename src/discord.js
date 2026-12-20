@@ -9,13 +9,26 @@ function truncate(text, maxLen = MAX_STATUS_LENGTH) {
 }
 
 export class DiscordStatusClient {
-  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 15000 }) {
+  constructor({ token, emoji = '🎵', minUpdateIntervalMs = 15000, cooldownMs = 10 * 60_000 }) {
     this.token = token;
     this.emoji = emoji;
     this.minUpdateIntervalMs = Math.max(1000, minUpdateIntervalMs);
+    this.cooldownMs = Math.max(60_000, cooldownMs);
     this.lastSentText = null;
     this.lastSentAt = 0;
     this.rateLimitedUntil = 0;
+    this.cooldownUntil = 0;
+    this.pendingCooldownClear = false;
+    this.wasInCooldown = false;
+  }
+
+  isInCooldown() {
+    const active = Date.now() < this.cooldownUntil;
+    if (!active && this.wasInCooldown) {
+      this.wasInCooldown = false;
+      console.log('[Discord] ครบเวลาพักแล้ว กลับมาแสดงเนื้อเพลงบน Custom Status ตามปกติ');
+    }
+    return active;
   }
 
   updateRateLimitFromHeaders(headers) {
@@ -29,22 +42,20 @@ export class DiscordStatusClient {
     }
   }
 
-  async setStatus(text, { force = false } = {}) {
-    const normalized = text ? truncate(text) : null;
+  async processPendingClear() {
+    if (!this.pendingCooldownClear) return;
+    if (Date.now() < this.rateLimitedUntil) return;
 
-    if (!force && normalized === this.lastSentText) {
-      return false;
-    }
+    this.pendingCooldownClear = false;
+    if (this.lastSentText === null) return;
 
-    const now = Date.now();
-    // ห้ามส่งซ้ำระหว่างติด Rate Limit แม้จะ force ก็ตาม (ยกเว้นจะยังไม่ติดลิมิต)
-    if (now < this.rateLimitedUntil) {
-      return false;
+    const ok = await this.sendStatusPayload(null);
+    if (ok) {
+      console.log('[Discord] ลบ Custom Status ออกแล้ว (กำลังพักโควต้า แสดงเนื้อเพลงบน RPC แทนชั่วคราว)');
     }
-    if (!force && now - this.lastSentAt < this.minUpdateIntervalMs) {
-      return false;
-    }
+  }
 
+  async sendStatusPayload(normalized) {
     const requestStartedAt = Date.now();
     const payload = {
       custom_status: normalized
@@ -80,8 +91,24 @@ export class DiscordStatusClient {
       } catch {
         // ignore JSON parse error
       }
-      this.rateLimitedUntil = Date.now() + Math.ceil(retrySec * 1000) + 500;
-      console.warn(`[Discord] ติด Rate Limit รอ ${retrySec.toFixed(1)} วินาที...`);
+      const waitMs = Math.ceil(retrySec * 1000) + 1000;
+      this.rateLimitedUntil = Date.now() + waitMs;
+
+      // เข้าโหมดพัก Custom Status ตาม cooldownMs (ค่าเริ่มต้น 10 นาที) และตั้งเวลาลบ Status ออกหลังพ้น retry_after
+      if (!this.isInCooldown()) {
+        const cooldownMin = Math.round(this.cooldownMs / 60_000);
+        this.cooldownUntil = Date.now() + this.cooldownMs;
+        this.wasInCooldown = true;
+        if (this.lastSentText !== null) {
+          this.pendingCooldownClear = true;
+        }
+        console.warn(
+          `[Discord] ติด Rate Limit (${retrySec.toFixed(1)} วิ) -> พัก Custom Status ${cooldownMin} นาที และย้ายเนื้อเพลงไปขึ้นบน RPC ชั่วคราว`
+        );
+      } else if (normalized === null) {
+        // ถ้าจังหวะลบ Status ยังโดน 429 ให้ลองลบอีกครั้งหลังพ้น retry_after
+        this.pendingCooldownClear = true;
+      }
       return false;
     }
 
@@ -94,6 +121,27 @@ export class DiscordStatusClient {
     this.lastSentText = normalized;
     this.lastSentAt = requestStartedAt;
     return true;
+  }
+
+  async setStatus(text, { force = false } = {}) {
+    const normalized = text ? truncate(text) : null;
+
+    if (!force && normalized === this.lastSentText) {
+      return false;
+    }
+
+    const now = Date.now();
+    if (!force && this.isInCooldown()) {
+      return false;
+    }
+    if (now < this.rateLimitedUntil) {
+      return false;
+    }
+    if (!force && now - this.lastSentAt < this.minUpdateIntervalMs) {
+      return false;
+    }
+
+    return this.sendStatusPayload(normalized);
   }
 
   async clearStatus({ force = false } = {}) {

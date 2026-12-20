@@ -8,6 +8,7 @@ const OP_PING = 3;
 const OP_PONG = 4;
 
 const RECONNECT_DELAY_MS = 10_000;
+const RPC_LYRIC_MIN_INTERVAL_MS = 3500;
 
 function encodePacket(opcode, payload) {
   const json = JSON.stringify(payload);
@@ -40,7 +41,9 @@ export class DiscordRpcClient {
     this.closed = false;
     this.reconnectTimer = null;
     this.recvBuffer = Buffer.alloc(0);
-    this.lastActivityKey = null;
+    this.lastTrackKey = null;
+    this.lastLyricText = null;
+    this.lastSentAt = 0;
     this.pendingActivity = undefined;
   }
 
@@ -126,7 +129,8 @@ export class DiscordRpcClient {
     const wasReady = this.ready;
     this.ready = false;
     this.connecting = false;
-    this.lastActivityKey = null;
+    this.lastTrackKey = null;
+    this.lastLyricText = null;
     if (this.socket) {
       this.socket.destroy();
       this.socket = null;
@@ -166,14 +170,27 @@ export class DiscordRpcClient {
     return true;
   }
 
-  setYouTubeTrack(track, estimatedProgressMs) {
+  setYouTubeTrack(track, estimatedProgressMs, { lyricText = null } = {}) {
     const startSec = Math.floor((Date.now() - estimatedProgressMs) / 1000);
     const endSec = Math.floor((Date.now() - estimatedProgressMs + track.durationMs) / 1000);
 
-    // อัปเดตเฉพาะเมื่อเปลี่ยนเพลง หรือเวลาเพลงคลาดเคลื่อน/กดกรอเกิน 4 วินาที
+    const normalizedLyric = lyricText
+      ? lyricText.replace(/\s+/g, ' ').trim().slice(0, 128)
+      : null;
+
+    // อัปเดตทันทีเมื่อเปลี่ยนเพลง หรือเวลาเพลงคลาดเคลื่อน/กดกรอเกิน 4 วินาที
     const roundedStartBucket = Math.round(startSec / 4);
-    const key = `${track.trackId}|${roundedStartBucket}`;
-    if (key === this.lastActivityKey) {
+    const trackKey = `${track.trackId}|${roundedStartBucket}`;
+    const trackChanged = trackKey !== this.lastTrackKey;
+    const lyricChanged = normalizedLyric !== this.lastLyricText;
+
+    if (!trackChanged && !lyricChanged) {
+      return false;
+    }
+
+    // ถ้าเปลี่ยนแค่เนื้อเพลง (ไม่ได้เปลี่ยนเพลงและไม่ได้เพิ่งออกจากโหมดคูลดาวน์) ให้หน่วงอย่างน้อย 3.5 วิเพื่อไม่ให้เกินลิมิต RPC IPC
+    const leavingLyricMode = this.lastLyricText !== null && normalizedLyric === null;
+    if (!trackChanged && !leavingLyricMode && Date.now() - this.lastSentAt < RPC_LYRIC_MIN_INTERVAL_MS) {
       return false;
     }
 
@@ -183,6 +200,13 @@ export class DiscordRpcClient {
       track.thumbnailUrl ||
       (track.videoId ? `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg` : undefined);
 
+    const assets = {
+      large_image: largeImage,
+    };
+    if (normalizedLyric) {
+      assets.large_text = normalizedLyric;
+    }
+
     const activity = {
       type: 2, // Listening
       details,
@@ -191,9 +215,7 @@ export class DiscordRpcClient {
         start: startSec,
         end: endSec,
       },
-      assets: {
-        large_image: largeImage,
-      },
+      assets,
     };
 
     if (track.url) {
@@ -205,15 +227,18 @@ export class DiscordRpcClient {
       ];
     }
 
-    this.lastActivityKey = key;
+    this.lastTrackKey = trackKey;
+    this.lastLyricText = normalizedLyric;
+    this.lastSentAt = Date.now();
     return this.sendActivity(activity);
   }
 
   clear() {
-    if (this.lastActivityKey === null && this.pendingActivity === undefined) {
+    if (this.lastTrackKey === null && this.pendingActivity === undefined) {
       return;
     }
-    this.lastActivityKey = null;
+    this.lastTrackKey = null;
+    this.lastLyricText = null;
     this.sendActivity(null);
   }
 
